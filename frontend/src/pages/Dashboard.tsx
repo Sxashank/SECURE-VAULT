@@ -5,6 +5,7 @@ import { useUser, useAuth, useClerk } from '@clerk/clerk-react';
 import { OfficeBg, Badge, StatCard, SectionHead } from '../components/ui';
 import CryptoJS from 'crypto-js';
 
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const ENCRYPTION_KEY = import.meta.env.VITE_ENCRYPTION_KEY || 'default-secure-vault-e2e-key';
 
 export default function Dashboard() {
@@ -25,6 +26,11 @@ export default function Dashboard() {
   const [createTeamOpen, setCreateTeamOpen] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
   const [newTeamCode, setNewTeamCode] = useState('');
+
+  // View Team State
+  const [viewTeamOpen, setViewTeamOpen] = useState(false);
+  const [viewTeamMembers, setViewTeamMembers] = useState<any[]>([]);
+  const [viewTeamName, setViewTeamName] = useState('');
 
   // Filtering State
   const [teamFilter, setTeamFilter] = useState<number | 'ALL'>('ALL');
@@ -59,13 +65,28 @@ export default function Dashboard() {
     if (!window.confirm('Are you sure you want to leave this team?')) return;
     try {
       const token = await getToken();
-      await axios.post('http://localhost:5001/api/users/leave-team', { teamId }, {
+      await axios.post(`${API_BASE_URL}/api/users/leave-team`, { teamId }, {
         headers: { Authorization: `Bearer ${token}` }
       });
       alert('Left team successfully');
       fetchData();
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed to leave team');
+    }
+  };
+
+
+  const handleViewTeam = async (team: any) => {
+    try {
+      const token = await getToken();
+      const r = await axios.get(`${API_BASE_URL}/api/users/team/${team.id}/members`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setViewTeamMembers(r.data.members);
+      setViewTeamName(team.name);
+      setViewTeamOpen(true);
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to fetch team members');
     }
   };
 
@@ -85,8 +106,8 @@ export default function Dashboard() {
       if (!token) return;
 
       const [docR, statR] = await Promise.all([
-        axios.get('http://localhost:5001/api/documents', { headers: { Authorization: `Bearer ${token}` } }),
-        axios.get('http://localhost:5001/api/stats/dashboard', { headers: { Authorization: `Bearer ${token}` } }),
+        axios.get(`${API_BASE_URL}/api/documents`, { headers: { Authorization: `Bearer ${token}` } }),
+        axios.get(`${API_BASE_URL}/api/stats/dashboard`, { headers: { Authorization: `Bearer ${token}` } }),
       ]);
       setDocuments(docR.data.documents);
       setStats(statR.data);
@@ -103,7 +124,7 @@ export default function Dashboard() {
     const t = setTimeout(async () => {
       try {
         const token = await getToken();
-        const r = await axios.get(`http://localhost:5001/api/users/search?q=${searchQuery}`, { headers: { Authorization: `Bearer ${token}` } });
+        const r = await axios.get(`${API_BASE_URL}/api/users/search?q=${searchQuery}`, { headers: { Authorization: `Bearer ${token}` } });
         setSearchResults(r.data.users);
       } catch (err) {
         console.error('User search failed:', err);
@@ -125,7 +146,7 @@ export default function Dashboard() {
     e.preventDefault();
     try {
       const token = await getToken();
-      const r = await axios.post('http://localhost:5001/api/auth/join-team', { teamCode: joinCode }, { headers: { Authorization: `Bearer ${token}` } });
+      const r = await axios.post(`${API_BASE_URL}/api/auth/join-team`, { teamCode: joinCode }, { headers: { Authorization: `Bearer ${token}` } });
       setJoinCode(''); fetchData();
       alert(`Joined ${r.data.teamName}!`);
     } catch (err: any) { alert(err.response?.data?.message || 'Failed'); }
@@ -135,7 +156,7 @@ export default function Dashboard() {
     e.preventDefault();
     try {
       const token = await getToken();
-      await axios.post('http://localhost:5001/api/auth/create-team', { 
+      await axios.post(`${API_BASE_URL}/api/auth/create-team`, { 
         teamName: newTeamName, 
         teamCode: newTeamCode 
       }, { headers: { Authorization: `Bearer ${token}` } });
@@ -148,7 +169,7 @@ export default function Dashboard() {
     try {
       setIsUsersLoading(true);
       const token = await getToken();
-      const r = await axios.get('http://localhost:5001/api/users', { headers: { Authorization: `Bearer ${token}` } });
+      const r = await axios.get(`${API_BASE_URL}/api/users`, { headers: { Authorization: `Bearer ${token}` } });
       setAllUsers(r.data.users);
     } catch (err) { console.error(err); } finally { setIsUsersLoading(false); }
   };
@@ -156,7 +177,7 @@ export default function Dashboard() {
   const handleUpdateRole = async (userId: number, newRoleId: number) => {
     try {
       const token = await getToken();
-      await axios.patch('http://localhost:5001/api/users/role', { userId, newRoleId }, { headers: { Authorization: `Bearer ${token}` } });
+      await axios.patch(`${API_BASE_URL}/api/users/role`, { userId, newRoleId }, { headers: { Authorization: `Bearer ${token}` } });
       fetchAllUsers();
       alert('Role updated successfully');
     } catch (err: any) { alert(err.response?.data?.message || 'Failed to update role'); }
@@ -179,7 +200,7 @@ export default function Dashboard() {
         content = CryptoJS.AES.encrypt(content, ENCRYPTION_KEY).toString();
       }
 
-      await axios.post('http://localhost:5001/api/documents/upload', {
+      await axios.post(`${API_BASE_URL}/api/documents/upload`, {
         title: newTitle || selectedFile?.name || 'Untitled',
         encrypted_path: 'vault/' + Date.now() + '_' + (selectedFile?.name || 'file.enc'),
         content,
@@ -198,8 +219,8 @@ export default function Dashboard() {
     try {
       const token = await getToken();
       const url = version 
-        ? `http://localhost:5001/api/documents/${doc.id}/content?version=${version}`
-        : `http://localhost:5001/api/documents/${doc.id}/content`;
+        ? `${API_BASE_URL}/api/documents/${doc.id}/content?version=${version}`
+        : `${API_BASE_URL}/api/documents/${doc.id}/content`;
         
       const r = await axios.get(url, {
         headers: { Authorization: `Bearer ${token}` }
@@ -232,7 +253,7 @@ export default function Dashboard() {
   const handleOpenVersions = async (docId: number) => {
     try {
       const token = await getToken();
-      const r = await axios.get(`http://localhost:5001/api/documents/${docId}/versions`, {
+      const r = await axios.get(`${API_BASE_URL}/api/documents/${docId}/versions`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setVersionsData(r.data.versions);
@@ -249,7 +270,7 @@ export default function Dashboard() {
       const token = await getToken();
       const encryptedContent = CryptoJS.AES.encrypt(editorContent, ENCRYPTION_KEY).toString();
       
-      await axios.post(`http://localhost:5001/api/documents/${editorDocId}/versions`, {
+      await axios.post(`${API_BASE_URL}/api/documents/${editorDocId}/versions`, {
         content: encryptedContent,
         commit_message: editorCommitMsg
       }, { headers: { Authorization: `Bearer ${token}` } });
@@ -265,8 +286,8 @@ export default function Dashboard() {
     try {
       const token = await getToken();
       const url = docId === 0 
-        ? 'http://localhost:5001/api/audit'
-        : `http://localhost:5001/api/documents/${docId}/logs`;
+        ? `${API_BASE_URL}/api/audit`
+        : `${API_BASE_URL}/api/documents/${docId}/logs`;
         
       const r = await axios.get(url, {
         headers: { Authorization: `Bearer ${token}` }
@@ -282,7 +303,7 @@ export default function Dashboard() {
     if (!window.confirm('Are you sure you want to delete this document?')) return;
     try {
       const token = await getToken();
-      await axios.delete(`http://localhost:5001/api/documents/${id}`, {
+      await axios.delete(`${API_BASE_URL}/api/documents/${id}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       fetchData();
@@ -406,6 +427,9 @@ export default function Dashboard() {
                         {t.invite_code}
                       </span>
                     )}
+                    <button onClick={() => handleViewTeam(t)} className="opacity-0 group-hover:opacity-100 transition-opacity ml-1 hover:text-teal-500" title="View Team Members">
+                      <span className="material-symbols-outlined text-[14px]">group</span>
+                    </button>
                     <button onClick={() => handleLeaveTeam(t.id)} className="opacity-0 group-hover:opacity-100 transition-opacity ml-1 hover:text-red-500" title="Leave Workspace">
                       <span className="material-symbols-outlined text-[14px]">close</span>
                     </button>
@@ -1015,6 +1039,43 @@ export default function Dashboard() {
                   Initialize Workspace
                 </button>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* View Team Modal */}
+      {viewTeamOpen && (
+        <div className="modal-bg fixed inset-0 flex items-center justify-center p-4 z-[100]">
+          <div className="office-card w-full max-w-md" style={{ maxHeight: '80vh', overflowY: 'auto' }}>
+            <div className="p-6 flex justify-between items-center" style={{ borderBottom: '1px solid var(--divider)' }}>
+              <div className="flex items-center gap-3">
+                <div className="icon-box" style={{ background: 'var(--teal-bg)' }}>
+                  <span className="material-symbols-outlined text-[20px]" style={{ color: 'var(--teal)' }}>group</span>
+                </div>
+                <div>
+                  <h3 className="font-black text-base" style={{ fontFamily: 'var(--font-display)' }}>{viewTeamName}</h3>
+                  <p className="text-xs" style={{ color: 'var(--muted)' }}>Workspace Members</p>
+                </div>
+              </div>
+              <button onClick={() => setViewTeamOpen(false)} className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-stone-100 transition-colors" style={{ color: 'var(--muted)' }}>
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+            <div className="p-6 space-y-3">
+              {viewTeamMembers.length === 0 ? (
+                <p className="text-center text-sm" style={{ color: 'var(--muted)' }}>No members found.</p>
+              ) : (
+                viewTeamMembers.map((m: any) => (
+                  <div key={m.id} className="flex items-center justify-between p-3 rounded-xl" style={{ border: '1px solid var(--divider)' }}>
+                    <div>
+                      <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>{m.full_name}</p>
+                      <p className="text-xs" style={{ color: 'var(--muted)' }}>{m.email}</p>
+                    </div>
+                    <Badge color={m.role_name === 'ADMIN' ? 'red' : m.role_name === 'MANAGER' ? 'orange' : 'teal'}>{m.role_name}</Badge>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

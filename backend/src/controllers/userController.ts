@@ -116,3 +116,72 @@ export const updateUserRole = async (req: AuthRequest, res: Response): Promise<v
         res.status(500).json({ message: 'Failed to update user role' });
     }
 };
+
+export const getTeamMembers = async (req: AuthRequest, res: Response): Promise<void> => {
+    const { teamId } = req.params;
+    const userId = req.user?.id;
+
+    // Verify the user belongs to this team, or is an admin
+    const isMember = req.user?.teams?.some((t: any) => t.team_id === parseInt(teamId));
+    if (req.user?.role_name !== 'ADMIN' && !isMember) {
+        res.status(403).json({ message: 'Forbidden' });
+        return;
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT u.id, u.full_name, u.email, r.name as role_name
+            FROM user_teams ut
+            JOIN users u ON ut.user_id = u.id
+            JOIN roles r ON ut.role_id = r.id
+            WHERE ut.team_id = $1
+            ORDER BY u.full_name ASC
+        `, [teamId]);
+        res.json({ members: result.rows });
+    } catch (err) {
+        console.error('Failed to fetch team members:', err);
+        res.status(500).json({ message: 'Failed to fetch team members' });
+    }
+};
+
+export const createTeam = async (req: AuthRequest, res: Response): Promise<void> => {
+    const { name, inviteCode } = req.body;
+    const userId = req.user?.id;
+    const roleId = req.user?.role_id;
+    const roleName = req.user?.role_name;
+
+    if (roleName !== 'ADMIN' && roleName !== 'MANAGER') {
+        res.status(403).json({ message: 'Only Managers and Admins can create teams' });
+        return;
+    }
+
+    if (!name || !inviteCode) {
+        res.status(400).json({ message: 'Team Name and Invite Code are required' });
+        return;
+    }
+
+    try {
+        await pool.query('BEGIN');
+        const teamRes = await pool.query(
+            'INSERT INTO teams (name, invite_code) VALUES ($1, $2) RETURNING id',
+            [name, inviteCode]
+        );
+        const newTeamId = teamRes.rows[0].id;
+
+        await pool.query(
+            'INSERT INTO user_teams (user_id, team_id, role_id) VALUES ($1, $2, $3)',
+            [userId, newTeamId, roleId]
+        );
+        await pool.query('COMMIT');
+        
+        res.status(201).json({ message: 'Team created successfully', teamId: newTeamId });
+    } catch (err: any) {
+        await pool.query('ROLLBACK');
+        if (err.code === '23505') {
+            res.status(409).json({ message: 'Invite code already exists' });
+            return;
+        }
+        console.error('Failed to create team:', err);
+        res.status(500).json({ message: 'Failed to create team' });
+    }
+};

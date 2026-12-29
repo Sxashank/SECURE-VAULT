@@ -18,30 +18,32 @@ async function seed() {
 
     // Insert Admin
     const adminRes = await pool.query(
-      "INSERT INTO users (full_name, email, password_hash, role_id, team_id, department_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-      ['Commander Shepard (Admin)', 'admin@demo.com', passwordHash, 1, teamId, 1]
+      "INSERT INTO users (full_name, email, password_hash, role_id, department_id) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+      ['Commander Shepard (Admin)', 'admin@demo.com', passwordHash, 1, 1]
     );
     const adminId = adminRes.rows[0].id;
+    await pool.query("INSERT INTO user_teams (user_id, team_id, role_id) VALUES ($1, $2, $3)", [adminId, teamId, 1]);
 
     // Insert Demo Users
     const usersData = [
-      ['Garrus Vakarian', 'demo1@demo.com', passwordHash, 3, teamId, 1],
-      ['Tali Zorah', 'demo2@demo.com', passwordHash, 3, teamId, 1],
-      ['Liara Tsoni', 'demo3@demo.com', passwordHash, 3, teamId, 2],
-      ['Urdnot Wrex', 'demo4@demo.com', passwordHash, 3, teamId, 5],
-      ['Admin Demo', 'admin_demo@demo.com', passwordHash, 1, teamId, 1],
-      ['Student Demo', 'student_demo@demo.com', passwordHash, 3, teamId, 1],
-      ['Manager Demo', 'manager_demo@demo.com', passwordHash, 2, teamId, 1],
-      ['Extra User 1', 'user1@demo.com', passwordHash, 3, teamId, 1],
-      ['Extra User 2', 'user2@demo.com', passwordHash, 3, teamId, 1],
-      ['Extra Manager', 'manager1@demo.com', passwordHash, 2, teamId, 1]
+      ['Garrus Vakarian', 'demo1@demo.com', passwordHash, 3, 1],
+      ['Tali Zorah', 'demo2@demo.com', passwordHash, 3, 1],
+      ['Liara Tsoni', 'demo3@demo.com', passwordHash, 3, 2],
+      ['Urdnot Wrex', 'demo4@demo.com', passwordHash, 3, 5],
+      ['Admin Demo', 'admin_demo@demo.com', passwordHash, 1, 1],
+      ['Student Demo', 'student_demo@demo.com', passwordHash, 3, 1],
+      ['Manager Demo', 'manager_demo@demo.com', passwordHash, 2, 1],
+      ['Extra User 1', 'user1@demo.com', passwordHash, 3, 1],
+      ['Extra User 2', 'user2@demo.com', passwordHash, 3, 1],
+      ['Extra Manager', 'manager1@demo.com', passwordHash, 2, 1]
     ];
 
     for (const u of usersData) {
-      await pool.query(
-        "INSERT INTO users (full_name, email, password_hash, role_id, team_id, department_id) VALUES ($1, $2, $3, $4, $5, $6)",
+      const res = await pool.query(
+        "INSERT INTO users (full_name, email, password_hash, role_id, department_id) VALUES ($1, $2, $3, $4, $5) RETURNING id",
         u
       );
+      await pool.query("INSERT INTO user_teams (user_id, team_id, role_id) VALUES ($1, $2, $3)", [res.rows[0].id, teamId, u[3]]);
     }
 
     // Admin uploads 3 documents
