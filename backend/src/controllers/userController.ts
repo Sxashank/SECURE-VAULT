@@ -118,11 +118,10 @@ export const updateUserRole = async (req: AuthRequest, res: Response): Promise<v
 };
 
 export const getTeamMembers = async (req: AuthRequest, res: Response): Promise<void> => {
-    const { teamId } = req.params;
-    const userId = req.user?.id;
+    const teamId = Number(req.params.teamId);
 
     // Verify the user belongs to this team, or is an admin
-    const isMember = req.user?.teams?.some((t: any) => t.team_id === parseInt(teamId));
+    const isMember = req.user?.teams?.some((t: any) => t.team_id === teamId);
     if (req.user?.role_name !== 'ADMIN' && !isMember) {
         res.status(403).json({ message: 'Forbidden' });
         return;
@@ -160,28 +159,31 @@ export const createTeam = async (req: AuthRequest, res: Response): Promise<void>
         return;
     }
 
+    const client = await pool.connect(); // a transaction must stay on one connection
     try {
-        await pool.query('BEGIN');
-        const teamRes = await pool.query(
+        await client.query('BEGIN');
+        const teamRes = await client.query(
             'INSERT INTO teams (name, invite_code) VALUES ($1, $2) RETURNING id',
             [name, inviteCode]
         );
         const newTeamId = teamRes.rows[0].id;
 
-        await pool.query(
+        await client.query(
             'INSERT INTO user_teams (user_id, team_id, role_id) VALUES ($1, $2, $3)',
             [userId, newTeamId, roleId]
         );
-        await pool.query('COMMIT');
+        await client.query('COMMIT');
         
         res.status(201).json({ message: 'Team created successfully', teamId: newTeamId });
     } catch (err: any) {
-        await pool.query('ROLLBACK');
+        await client.query('ROLLBACK');
         if (err.code === '23505') {
             res.status(409).json({ message: 'Invite code already exists' });
             return;
         }
         console.error('Failed to create team:', err);
         res.status(500).json({ message: 'Failed to create team' });
+    } finally {
+        client.release();
     }
 };

@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middlewares/authMiddleware';
 import { pool } from '../db';
 import { logAction } from '../utils/audit';
+import { CAN_SEE, viewer } from '../utils/access';
 
 export const getDashboardStats = async (req: AuthRequest, res: Response): Promise<void> => {
     const userId = req.user?.id;
@@ -24,21 +25,21 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
         const activeMembers = parseInt(membersRes.rows[0].count);
 
         // 3. Accessible Documents Count
-        let docsQuery = 'SELECT COUNT(*) FROM documents';
+        let docsQuery = 'SELECT COUNT(*) FROM documents d';
         let docsParams: any[] = [];
         if (roleName !== 'ADMIN') {
-            docsQuery += ' WHERE (team_id = ANY($1::int[]) OR uploaded_by = $2 OR is_public_to_department = true OR id IN (SELECT document_id FROM document_permissions WHERE user_id = $2))';
-            docsParams = [teamIds, userId];
+            docsQuery += ` WHERE ${CAN_SEE}`;
+            docsParams = viewer(req.user);
         }
         const docsRes = await pool.query(docsQuery, docsParams);
         const totalDocs = parseInt(docsRes.rows[0].count);
 
         // 4. Categories For Bar Graph
-        let catQuery = 'SELECT category, COUNT(*) as count FROM documents';
+        let catQuery = 'SELECT category, COUNT(*) as count FROM documents d';
         let catParams: any[] = [];
         if (roleName !== 'ADMIN') {
-            catQuery += ' WHERE (team_id = ANY($1::int[]) OR uploaded_by = $2 OR is_public_to_department = true OR id IN (SELECT document_id FROM document_permissions WHERE user_id = $2))';
-            catParams = [teamIds, userId];
+            catQuery += ` WHERE ${CAN_SEE}`;
+            catParams = viewer(req.user);
         }
         catQuery += ' GROUP BY category';
         const catRes = await pool.query(catQuery, catParams);

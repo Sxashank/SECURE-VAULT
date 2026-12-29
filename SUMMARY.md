@@ -1,6 +1,6 @@
 # Project Summary: SecureVault
 
-**SecureVault** is an advanced, enterprise-grade Document Management System (DMS) built to provide maximum security, multi-tenant data isolation, and detailed administrative oversight. It is designed for organizations that handle sensitive documentation and require a tamper-proof audit trail and client-side encryption.
+**SecureVault** is an advanced, enterprise-grade Document Management System (DMS) built to provide maximum security, multi-tenant data isolation, and detailed administrative oversight. It is designed for organizations that handle sensitive documentation and require an audit trail and encrypted storage.
 
 ---
 
@@ -12,7 +12,7 @@
 - **Manager Empowerment**: Users with the `MANAGER` role can create their own teams and manage the roster of members within their specific workspaces.
 
 ### 2. **Advanced Document Security**
-- **Client-Side AES-256 Encryption**: Every document is encrypted on the user's browser using a secure key before it is ever sent to the server. The server never sees the raw content of your files.
+- **AES-256 Encryption at Rest**: The server encrypts every file with AES-256-GCM before saving it. The key stays on the server.
 - **Granular Access Control**:
   - **Full Team**: Accessible by everyone in the workspace.
   - **Departmental**: Shared with the user's entire department.
@@ -29,7 +29,7 @@
 - **Real-Time System Stats**: Dynamic visualization of system health, including total encrypted documents, active members, and document category distributions.
 
 ### 5. **Comprehensive Audit Logs**
-- **Immutable Activity Stream**: Every critical action—logins, document views, file uploads, and role changes—is logged with a timestamp, user ID, and IP address.
+- **Activity Stream**: Every critical action—document views, uploads, edits and deletions—is logged with a timestamp, user ID, and IP address.
 - **Global & Local Audits**: View system-wide activity logs as an Admin, or drill down into specific document-level logs to see who has accessed or modified a particular file.
 
 ---
@@ -44,7 +44,7 @@ SecureVault leverages **PostgreSQL** with a sophisticated schema design:
 
 ### **Security Layer**
 - **Identity Provider**: Integrated with **Clerk** for multi-factor authentication (MFA) and secure session management.
-- **API Security**: All endpoints are protected by custom **Express Middlewares** that verify JWT tokens and enforce RBAC.
+- **API Security**: All endpoints are protected by custom **Express Middlewares** that check the Clerk session and enforce RBAC.
 - **CORS & Headers**: Strict Cross-Origin Resource Sharing (CORS) policies and secure headers protect the application from common web vulnerabilities like XSS and CSRF.
 
 ---

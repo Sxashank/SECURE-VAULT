@@ -24,7 +24,13 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
         if (userRes.rows.length === 0) {
             // First time this Clerk user is hitting our API
             const clerkUser = await clerkClient.users.getUser(clerkId);
-            const email = clerkUser.emailAddresses[0]?.emailAddress;
+            const main = clerkUser.emailAddresses.find((e) => e.id === clerkUser.primaryEmailAddressId);
+            // An unchecked address could belong to someone else, such as an admin
+            if (main?.verification?.status !== 'verified') {
+                res.status(403).json({ message: 'Please verify your email first' });
+                return;
+            }
+            const email = main.emailAddress;
             const fullName = `${clerkUser.firstName || ''} ${clerkUser.lastName || ''}`.trim() || 'New User';
 
             // See if a user with this email already exists (e.g. from seed_demo)
@@ -48,7 +54,8 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
                 const roleId = (isFirstUser || isAdminEmail) ? 1 : 3; // 1 = ADMIN, 3 = USER
 
                 const newUser = await pool.query(
-                    'INSERT INTO users (clerk_id, full_name, email, role_id) VALUES ($1, $2, $3, $4) RETURNING *',
+                    `INSERT INTO users (clerk_id, full_name, email, role_id) VALUES ($1, $2, $3, $4)
+                     ON CONFLICT (email) DO UPDATE SET clerk_id = EXCLUDED.clerk_id RETURNING *`, // the dashboard's first two requests arrive together
                     [clerkId, fullName, email, roleId]
                 );
                 localUser = newUser.rows[0];

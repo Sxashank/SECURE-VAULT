@@ -6,7 +6,9 @@ import { OfficeBg, Badge, StatCard, SectionHead } from '../components/ui';
 import CryptoJS from 'crypto-js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
-const ENCRYPTION_KEY = import.meta.env.VITE_ENCRYPTION_KEY || 'default-secure-vault-e2e-key';
+// The server encrypts files now. This key only opens files saved before that.
+const OLD_KEY = import.meta.env.VITE_ENCRYPTION_KEY || 'default-secure-vault-e2e-key';
+const isOld = (content: string) => content.startsWith('U2FsdGVkX1');
 
 export default function Dashboard() {
   const [documents, setDocuments] = useState<any[]>([]);
@@ -50,10 +52,8 @@ export default function Dashboard() {
   // Version History State
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versionsData, setVersionsData] = useState<any[]>([]);
-  const [currentViewVersion, setCurrentViewVersion] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'audit' | 'users'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'audit' | 'users' | 'team'>('dashboard');
   const [allUsers, setAllUsers] = useState<any[]>([]);
-  const [isUsersLoading, setIsUsersLoading] = useState(false);
 
   const navigate = useNavigate();
 
@@ -167,11 +167,10 @@ export default function Dashboard() {
 
   const fetchAllUsers = async () => {
     try {
-      setIsUsersLoading(true);
       const token = await getToken();
       const r = await axios.get(`${API_BASE_URL}/api/users`, { headers: { Authorization: `Bearer ${token}` } });
       setAllUsers(r.data.users);
-    } catch (err) { console.error(err); } finally { setIsUsersLoading(false); }
+    } catch (err) { console.error(err); }
   };
 
   const handleUpdateRole = async (userId: number, newRoleId: number) => {
@@ -196,8 +195,6 @@ export default function Dashboard() {
           reader.onload = () => resolve(reader.result as string);
           reader.readAsDataURL(selectedFile!);
         });
-        // Encrypt the Base64 string
-        content = CryptoJS.AES.encrypt(content, ENCRYPTION_KEY).toString();
       }
 
       await axios.post(`${API_BASE_URL}/api/documents/upload`, {
@@ -226,14 +223,12 @@ export default function Dashboard() {
         headers: { Authorization: `Bearer ${token}` }
       });
       
-      let decrypted = '';
-      if (r.data.content) {
+      let decrypted = r.data.content || '';
+      if (isOld(decrypted)) {
         try {
-          const bytes = CryptoJS.AES.decrypt(r.data.content, ENCRYPTION_KEY);
-          decrypted = bytes.toString(CryptoJS.enc.Utf8);
-          if (!decrypted) decrypted = r.data.content;
-        } catch (e) {
-          decrypted = r.data.content;
+          decrypted = CryptoJS.AES.decrypt(decrypted, OLD_KEY).toString(CryptoJS.enc.Utf8) || decrypted;
+        } catch {
+          // Saved with another key, so show it as it is
         }
       }
 
@@ -244,7 +239,6 @@ export default function Dashboard() {
       setEditorAccess(r.data.access);
       setEditorCommitMsg('');
       setEditorOpen(true);
-      setCurrentViewVersion(r.data.version);
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed to open file');
     }
@@ -268,10 +262,8 @@ export default function Dashboard() {
     if (!editorCommitMsg.trim()) { alert('Please provide a commit message.'); return; }
     try {
       const token = await getToken();
-      const encryptedContent = CryptoJS.AES.encrypt(editorContent, ENCRYPTION_KEY).toString();
-      
       await axios.post(`${API_BASE_URL}/api/documents/${editorDocId}/versions`, {
-        content: encryptedContent,
+        content: editorContent,
         commit_message: editorCommitMsg
       }, { headers: { Authorization: `Bearer ${token}` } });
       setEditorOpen(false);
@@ -796,7 +788,7 @@ export default function Dashboard() {
                   <p className="text-sm font-semibold" style={{ color: selectedFile ? 'var(--green)' : 'var(--text2)' }}>
                     {selectedFile ? selectedFile.name : 'Click or drag file here'}
                   </p>
-                  <p className="text-xs mt-1" style={{ color: 'var(--muted2)' }}>Files are encrypted before upload</p>
+                  <p className="text-xs mt-1" style={{ color: 'var(--muted2)' }}>Files are encrypted before they are saved</p>
                 </label>
 
                 <div>

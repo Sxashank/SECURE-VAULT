@@ -22,6 +22,11 @@ export const getAuditLogs = async (req: AuthRequest, res: Response): Promise<voi
 };
 
 export const getSuspiciousActivity = async (req: AuthRequest, res: Response): Promise<void> => {
+    const manages = req.user?.teams?.some((t: any) => t.role_name === 'MANAGER' || t.role_name === 'ADMIN');
+    if (req.user?.role_name !== 'ADMIN' && !manages) {
+        res.status(403).json({ message: 'Forbidden: Manager access only.' });
+        return;
+    }
     try {
         const query = `
             SELECT ip_address, user_id, COUNT(*) as failed_attempts, MAX(timestamp) as last_attempt

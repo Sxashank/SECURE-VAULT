@@ -2,6 +2,8 @@ import { Response } from 'express';
 import { AuthRequest } from '../middlewares/authMiddleware';
 import { pool } from '../db';
 import { logAction } from '../utils/audit';
+import { CAN_SEE, findVisible, viewer } from '../utils/access';
+import { seal, unseal } from '../utils/crypto';
 
 export const uploadDocument = async (req: AuthRequest, res: Response): Promise<void> => {
     const { title, encrypted_path, category, scope_type, assigned_users } = req.body;
@@ -15,6 +17,11 @@ export const uploadDocument = async (req: AuthRequest, res: Response): Promise<v
 
     if (!title || !encrypted_path) {
         res.status(400).json({ message: 'Title and path are required' });
+        return;
+    }
+
+    if (teamId && req.user.role_name !== 'ADMIN' && !req.user.teams.some((t: any) => t.team_id === Number(teamId))) {
+        res.status(403).json({ message: 'You are not in that team' });
         return;
     }
 
@@ -43,7 +50,7 @@ export const uploadDocument = async (req: AuthRequest, res: Response): Promise<v
             `INSERT INTO document_versions 
             (document_id, version_number, encrypted_path, content, uploaded_by) 
             VALUES ($1, $2, $3, $4, $5)`,
-            [documentId, 1, encrypted_path, req.body.content || '', userId]
+            [documentId, 1, encrypted_path, seal(req.body.content || ''), userId]
         );
 
         // 3. Document Permissions Mapping
@@ -83,9 +90,6 @@ export const getDocuments = async (req: AuthRequest, res: Response): Promise<voi
     const roleName = req.user?.role_name;
 
     try {
-        const userRes = await pool.query('SELECT department_id FROM users WHERE id = $1', [userId]);
-        const deptId = userRes.rows[0]?.department_id;
-
         let query = `
             SELECT d.id, d.title, d.category, d.is_public_to_team, d.is_public_to_department, d.team_id, d.created_at, u.full_name as uploader
             FROM documents d
@@ -94,18 +98,8 @@ export const getDocuments = async (req: AuthRequest, res: Response): Promise<voi
         let values: any[] = [];
 
         if (roleName !== 'ADMIN') {
-            const teamIds = req.user?.teams?.map((t: any) => t.team_id) || [];
-            
-            query += `
-                WHERE d.uploaded_by = $1
-                   OR (d.team_id = ANY($2::int[]))
-                   OR (d.is_public_to_department = true AND d.department_id = $3)
-                   OR EXISTS (
-                       SELECT 1 FROM document_permissions dp 
-                       WHERE dp.document_id = d.id AND dp.user_id = $1
-                   )
-            `;
-            values = [userId, teamIds, deptId];
+            query += ` WHERE ${CAN_SEE}`;
+            values = viewer(req.user);
         }
 
         query += ' ORDER BY d.created_at DESC';
@@ -127,10 +121,10 @@ export const deleteDocument = async (req: AuthRequest, res: Response): Promise<v
     const roleName = req.user?.role_name;
 
     try {
-        // Validation: Must be ADMIN, the UPLOADER, or have DELETE permission, or be a TEAM MANAGER
+        // Validation: Must be ADMIN, the UPLOADER, or have DELETE permission, or manage the team it was shared with
         if (roleName !== 'ADMIN') {
             const checkRes = await pool.query(`
-                SELECT uploaded_by, team_id FROM documents WHERE id = $1
+                SELECT uploaded_by, team_id, is_public_to_team FROM documents WHERE id = $1
             `, [documentId]);
             
             if (checkRes.rows.length === 0) {
@@ -140,7 +134,7 @@ export const deleteDocument = async (req: AuthRequest, res: Response): Promise<v
 
             const docTeamId = checkRes.rows[0].team_id;
             const userTeamRole = req.user?.teams?.find((t: any) => t.team_id === docTeamId)?.role_name;
-            const isTeamManager = userTeamRole === 'MANAGER' || userTeamRole === 'ADMIN';
+            const isTeamManager = checkRes.rows[0].is_public_to_team && (userTeamRole === 'MANAGER' || userTeamRole === 'ADMIN');
             const isUploader = checkRes.rows[0].uploaded_by === userId;
             
             if (!isUploader && !isTeamManager) {
@@ -171,8 +165,8 @@ export const getDocumentContent = async (req: AuthRequest, res: Response): Promi
     const version = req.query.version;
     const userId = req.user?.id || null;
     try {
-        const docRes = await pool.query('SELECT uploaded_by FROM documents WHERE id = $1', [documentId]);
-        if (docRes.rows.length === 0) { res.status(404).json({ message: 'Not found' }); return; }
+        const doc = await findVisible(req.user, documentId);
+        if (!doc) { res.status(404).json({ message: 'Not found' }); return; }
         
         let verRes;
         if (version) {
@@ -186,14 +180,14 @@ export const getDocumentContent = async (req: AuthRequest, res: Response): Promi
         await logAction(userId, 'DOC_VIEW', `doc_${documentId}`, req.ip || 'unknown');
         
         let access = 'READ';
-        if (docRes.rows[0].uploaded_by === userId || req.user?.role_name === 'ADMIN') {
+        if (doc.uploaded_by === userId || req.user?.role_name === 'ADMIN') {
             access = 'OWNER';
         } else {
             const pRes = await pool.query("SELECT access_type FROM document_permissions WHERE document_id = $1 AND user_id = $2 AND access_type IN ('WRITE', 'DELETE')", [documentId, userId]);
             if (pRes.rows.length > 0) access = 'WRITE';
         }
 
-        res.json({ content: verRes.rows[0]?.content || '', version: verRes.rows[0]?.version_number || 1, access, uploaderId: docRes.rows[0].uploaded_by });
+        res.json({ content: unseal(verRes.rows[0].content || ''), version: verRes.rows[0].version_number, access, uploaderId: doc.uploaded_by });
     } catch (err) {
         console.error(err);
         res.status(500).json({ message: 'Error fetching content' });
@@ -203,6 +197,8 @@ export const getDocumentContent = async (req: AuthRequest, res: Response): Promi
 export const getDocumentVersions = async (req: AuthRequest, res: Response): Promise<void> => {
     const documentId = req.params.id;
     try {
+        if (!await findVisible(req.user, documentId)) { res.status(404).json({ message: 'Not found' }); return; }
+
         const verRes = await pool.query(`
             SELECT dv.version_number, dv.commit_message, dv.created_at, u.full_name as author
             FROM document_versions dv
@@ -237,7 +233,7 @@ export const commitDocumentVersion = async (req: AuthRequest, res: Response): Pr
         await pool.query(
             `INSERT INTO document_versions (document_id, version_number, encrypted_path, content, commit_message, uploaded_by) 
              VALUES ($1, $2, $3, $4, $5, $6)`,
-            [documentId, nextV, `vault/v${nextV}_${Date.now()}.enc`, content, commit_message || 'Update file', userId]
+            [documentId, nextV, `vault/v${nextV}_${Date.now()}.enc`, seal(content || ''), commit_message || 'Update file', userId]
         );
 
         await logAction(userId, 'DOC_EDIT', `doc_${documentId}`, req.ip || 'unknown');

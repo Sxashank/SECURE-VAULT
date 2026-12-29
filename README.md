@@ -10,10 +10,10 @@ SecureVault is a high-security, multi-tenant document management system designed
 
 The application implements several layers of security to ensure data integrity and confidentiality:
 
-1.  **AES-256 Encryption**: All document content is encrypted on the client-side before transmission and storage.
+1.  **AES-256 Encryption**: The server encrypts file contents with AES-256-GCM before saving them. The key stays on the server.
 2.  **Role-Based Access Control (RBAC)**: A hierarchical permission system (Admin, Manager, User) manages access to system features and document operations.
 3.  **Multi-Tenant Isolation**: Data is segmented by "Workspaces" (Teams). Users only see documents belonging to teams they are members of, or documents explicitly shared with them.
-4.  **Audit Logging**: Every action (Login, Upload, View, Edit, Delete) is recorded with a timestamp, IP address, and user identity for forensic analysis.
+4.  **Audit Logging**: Every action (Upload, View, Edit, Delete) is recorded with a timestamp, IP address, and user identity for forensic analysis.
 5.  **Authentication**: Integrated with **Clerk** for modern, secure identity management and session handling.
 
 ---
@@ -46,7 +46,7 @@ SecureVault uses **PostgreSQL** with a highly normalized schema to ensure data c
 -   `src/controllers/`: Contains business logic for Auth, Documents, Users, and Stats.
 -   `src/routes/`: Express route definitions mapping URLs to controllers.
 -   `src/middlewares/`: Includes `authMiddleware` for Clerk verification and role enforcement.
--   `src/utils/`: Utility functions for JWT handling and audit logging.
+-   `src/utils/`: Access rules, encryption and audit logging.
 
 ### Frontend (`/frontend`)
 -   `src/pages/Dashboard.tsx`: The primary application interface, featuring a complex state management system for navigation, filtering, and real-time document interaction.
@@ -66,7 +66,7 @@ SecureVault uses **PostgreSQL** with a highly normalized schema to ensure data c
 1.  Clone the repository.
 2.  Install dependencies in both `/frontend` and `/backend` using `npm install`.
 3.  Configure `.env` files in both directories (see `.env.example`).
-4.  Initialize the database using the provided `schema.sql`.
+4.  In `/backend`, run `npm run db:init`. It deletes any existing SecureVault tables first.
 
 ### Running Locally:
 -   **Backend**: `npm run dev` (Runs on port 5001)
@@ -75,7 +75,7 @@ SecureVault uses **PostgreSQL** with a highly normalized schema to ensure data c
 ---
 
 ##  Tech Stack
--   **Frontend**: React, Vite, Axios, CryptoJS.
+-   **Frontend**: React, Vite, Axios.
 -   **Backend**: Node.js, Express, PostgreSQL (pg).
 -   **Auth**: Clerk.
 -   **Styling**: Vanilla CSS with modern glassmorphism UI.
